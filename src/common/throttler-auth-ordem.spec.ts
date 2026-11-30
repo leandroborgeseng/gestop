@@ -1,8 +1,9 @@
 /**
- * B2 — o ThrottlerGuard não pode rodar antes da sessão.
- * O módulo HTTP abaixo usa as classes APP_GUARD na ordem declarada no AppModule.
- * Com o teto de teste N, N+5 pedidos sem token são todos 401.
- * Se o ThrottlerGuard voltar a ser o primeiro, aparece 429 no lugar do 401.
+ * Cota por JWT verificado antes da sessão, e 401 para anônimo.
+ * O módulo HTTP usa as classes APP_GUARD na ordem do AppModule e as opções
+ * de opcoesThrottlerPadrao. Sem token, N+5 pedidos são 401. Se o skip do
+ * anônimo sair, aparece 429. Se o Throttler voltar para depois da matriz,
+ * o 403 deixa de ser limitado e a sessão passa de N.
  */
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
@@ -18,10 +19,11 @@ import { AuthService } from '../auth/auth.service';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { signJwt } from '../auth/jwt';
 import { RootController } from '../health.controller';
-import { WebmapCamadasMapaController } from '../webmap-camadas/webmap-camadas.controller';
+import { WebmapCamadasAdminController, WebmapCamadasMapaController } from '../webmap-camadas/webmap-camadas.controller';
 import { WebmapCamadasService } from '../webmap-camadas/webmap-camadas.service';
 import { LIMITE_ANONIMO_POR_MINUTO, LimiteAnonimoGuard } from './limite-anonimo.guard';
 import { definirSecretJwtDoTracker } from './throttler-tracker-mapa';
+import { opcoesThrottlerPadrao } from './throttler-usuario';
 
 const SECRET = 'qa-b2-segredo-sintetico-de-teste-com-32+chars';
 /** Teto do ThrottlerGuard neste processo. Menor que o balde anônimo de produção. */
@@ -37,6 +39,7 @@ const sessao = {
   secretariasIds: [] as string[],
   administradorSistema: false,
 };
+const sessoes = { n: 0 };
 
 function guardsDoAppModule() {
   const providers = (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, AppModule) ?? []) as Array<{
@@ -50,12 +53,12 @@ const guardsGlobais = guardsDoAppModule();
 
 class ModuloOrdem {}
 Module({
-  imports: [ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: LIMITE }])],
-  controllers: [WebmapCamadasMapaController, RootController],
+  imports: [ThrottlerModule.forRoot([opcoesThrottlerPadrao(LIMITE)])],
+  controllers: [WebmapCamadasMapaController, WebmapCamadasAdminController, RootController],
   providers: [
     { provide: ConfigService, useValue: new ConfigService({ JWT_SECRET: SECRET }) },
-    { provide: AuthService, useValue: { resolveActiveSession: async () => sessao } },
-    { provide: WebmapCamadasService, useValue: { arvore: async () => [], statusPublico: async () => ({}), geojson: async () => ({}) } },
+    { provide: AuthService, useValue: { resolveActiveSession: async () => { sessoes.n += 1; return sessao; } } },
+    { provide: WebmapCamadasService, useValue: { arvore: async () => [], statusPublico: async () => ({}), geojson: async () => ({}), status: async () => ({}) } },
     AuthGuard,
     PermissionsGuard,
     // A mesma instância do APP_GUARD, para o teste encurtar o teto anônimo sem criar outro balde.
@@ -113,8 +116,8 @@ describe('B2 · throttler depois da auth', () => {
     expect(LIMITE_ANONIMO_POR_MINUTO).toBeGreaterThan(LIMITE_REQUISICOES_POR_MINUTO + 5);
     expect(anonimo.limiteAtual()).toBe(LIMITE_ANONIMO_POR_MINUTO);
     const ordem = guardsDoAppModule().map((g) => g.name);
-    expect(ordem.indexOf('MatrizPermissoesGuard')).toBeGreaterThanOrEqual(0);
-    expect(ordem.indexOf('MatrizPermissoesGuard')).toBeLessThan(ordem.indexOf('ThrottlerGuard'));
+    expect(ordem.indexOf('LimiteAnonimoGuard')).toBeLessThan(ordem.indexOf('ThrottlerGuard'));
+    expect(ordem.indexOf('ThrottlerGuard')).toBeLessThan(ordem.indexOf('MatrizPermissoesGuard'));
   });
 
   it('N+5 sem token em /mapa/camadas são todos 401 (reverter a ordem faz aparecer 429)', async () => {
@@ -150,6 +153,29 @@ describe('B2 · throttler depois da auth', () => {
     } finally {
       anonimo.usarLimite(LIMITE_ANONIMO_POR_MINUTO);
     }
+  });
+
+  it('cota estourada não consulta a sessão de novo (S8)', async () => {
+    const antes = sessoes.n;
+    const user = randomUUID();
+    const statuses = await serie(LIMITE + 7, () => get('10.2.1.8', '/mapa/camadas', bearer(user)));
+    expect(statuses.slice(0, LIMITE)).toEqual(Array(LIMITE).fill(200));
+    expect(statuses.slice(LIMITE)).toEqual(Array(7).fill(429));
+    expect(sessoes.n - antes).toBe(LIMITE);
+  });
+
+  it('usuário sem permissão recebe 429 depois de N e a sessão não passa de N (S9)', async () => {
+    const ip = '10.2.1.9';
+    const antes = sessoes.n;
+    const user = randomUUID();
+    const statuses = await serie(LIMITE + 7, () => get(ip, '/admin/importacao/webmap-camadas/status', bearer(user)));
+    expect(statuses.slice(0, LIMITE)).toEqual(Array(LIMITE).fill(403));
+    expect(statuses.slice(LIMITE)).toEqual(Array(7).fill(429));
+    expect(sessoes.n - antes).toBe(LIMITE);
+    const antesOutro = sessoes.n;
+    const outro = await serie(2, () => get(ip, '/admin/importacao/webmap-camadas/status', bearer(randomUUID())));
+    expect(outro).toEqual([403, 403]);
+    expect(sessoes.n - antesOutro).toBe(2);
   });
 
   it('rota pública segue o throttler da rota e não gasta o balde anônimo', async () => {

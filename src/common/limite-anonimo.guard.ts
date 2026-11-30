@@ -6,8 +6,9 @@ import { authorizationDoPedido, ipDoPedido, subDoAuthorization } from './throttl
 /**
  * Teto de pedidos sem sessão válida em rota não pública, por IP, janela fixa de 60s.
  *
- * O ThrottlerGuard (120/min, e o sub em /mapa/camadas) roda depois da matriz.
- * Sem este balde, um flood anônimo receberia 401 ilimitado. 600 é cinco vezes
+ * A cota de usuário (120/min por sub verificado) roda em seguida, ainda antes
+ * da consulta de sessão. Sem este balde, um flood anônimo receberia 401
+ * ilimitado. 600 é cinco vezes
  * o teto do usuário: uma rede compartilhada com sessão vencida ainda entra de
  * novo, e o balde não é o mesmo da cota autenticada nem o das rotas públicas
  * (login, health e as demais marcadas como público na matriz), que seguem o
