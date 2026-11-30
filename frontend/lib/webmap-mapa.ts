@@ -180,6 +180,7 @@ export class WebmapGerenciador {
 
   tentarNovamente(camadaId: string) {
     for (const k of [...this.falhas]) if (k.startsWith(`${camadaId}@`)) this.falhas.delete(k);
+    if (this.avisoVersao && !this.avisoVersao.emVoo) this.avisoVersao = null;
     this.sincronizar();
   }
 
@@ -240,36 +241,53 @@ export class WebmapGerenciador {
       (err: unknown) => {
         if (ctrl.signal.aborted) return;
         this.pendentes.delete(r.chave);
-        if (err instanceof VersaoMudouError) { this.avisarVersaoMudou(); return; }
+        if (err instanceof VersaoMudouError) { this.avisarVersaoMudou(c.camadaId); return; }
         this.falhas.add(r.chave);
         this.posResposta(c.camadaId);
       },
     );
   }
 
+  /** A lista não acompanhou o 409: a camada sai de "carregando" e pode ser repetida. */
+  private marcarVersaoTravada(camadaId: string) {
+    this.status.set(camadaId, { estado: 'erro' });
+    this.emitir();
+  }
+
   /**
    * Vários tiles (e pans enquanto a lista não troca de versão) compartilham um aviso.
-   * A promessa em voo segura o segundo tile; depois que ela resolve, a mesma assinatura
-   * não pede a lista de novo. Versão nova na árvore muda a assinatura e pode avisar outra vez.
+   * A promessa em voo segura o segundo tile. Se ela falha, ou se a árvore volta com a
+   * mesma versão, a camada fica em erro e o aviso continua consumido (sem loop).
+   * tentarNovamente libera a assinatura. Versão nova na árvore pode avisar outra vez.
    */
-  private avisarVersaoMudou() {
+  private avisarVersaoMudou(camadaId: string) {
     const assinatura = [...this.camadas.values()].map((c) => `${c.camadaId}@${c.versaoAtual ?? ''}`).sort().join('|');
     const atual = this.avisoVersao;
-    if (atual?.assinatura === assinatura && (atual.emVoo || atual.carregada)) return;
+    if (atual?.assinatura === assinatura && atual.emVoo) return;
+    if (atual?.assinatura === assinatura && atual.carregada) {
+      this.marcarVersaoTravada(camadaId);
+      return;
+    }
     const registro = { assinatura, emVoo: Promise.resolve() as Promise<unknown> | null, carregada: false };
     this.avisoVersao = registro;
     let resultado: unknown;
     try {
       resultado = this.o.onVersaoMudou?.();
     } catch {
-      if (this.avisoVersao === registro) this.avisoVersao = { assinatura, emVoo: null, carregada: true };
+      if (this.avisoVersao === registro) {
+        this.avisoVersao = { assinatura, emVoo: null, carregada: true };
+        this.marcarVersaoTravada(camadaId);
+      }
       return;
     }
+    let falhou = false;
     const emVoo = Promise.resolve(resultado).then(
       () => undefined,
-      () => undefined,
+      () => { falhou = true; },
     ).finally(() => {
-      if (this.avisoVersao === registro) this.avisoVersao = { assinatura, emVoo: null, carregada: true };
+      if (this.avisoVersao !== registro) return;
+      this.avisoVersao = { assinatura, emVoo: null, carregada: true };
+      if (falhou) this.marcarVersaoTravada(camadaId);
     });
     registro.emVoo = emVoo;
   }
