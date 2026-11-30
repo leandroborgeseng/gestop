@@ -38,7 +38,7 @@ export const MATRIZ_RASTREABILIDADE: LinhaRastreabilidade[] = [
     api: 'MatrizPermissoesGuard global, antes do handler. Fonte: src/auth/matriz/permissoes-matriz.ts.',
     tabelas: 'Perfil.administradorSistema, Permissao, PerfilPermissao, UsuarioPermissao',
     permissao:
-      'Rota sem entrada responde 403 com a mensagem “Você não possui permissão para executar esta ação.”. Público não exige sessão. Sessão basta para a própria conta (inclui POST /auth/refresh e POST /documentos/pendencias-abertura-diaria). Mutação e GET com efeito exigem a chave da matriz. GET sem efeito mantém o decorador atual. A exceção de acesso total é Perfil.administradorSistema do perfil ativo, não o nome. No boot, o sync-rbac só cria permissões e perfis padrão que faltam, com vínculos iniciais apenas na criação do perfil, e não reescreve descrição nem vínculo já gravado. O flag é ligado só se o perfil Administrador do Sistema acabou de ser criado ou se nenhum perfil tem o flag.',
+      'Rota sem entrada responde 403 com a mensagem “Você não possui permissão para executar esta ação.”. Público não exige sessão. Sessão basta para a própria conta (inclui POST /auth/refresh e POST /documentos/pendencias-abertura-diaria). Mutação e GET com efeito exigem a chave da matriz. GET sem efeito mantém o decorador atual. A exceção de acesso total é Perfil.administradorSistema do perfil ativo, não o nome. Antes da matriz, o ThrottlerGuard aplica a cota por sub do JWT verificado (verifyJwt, sem banco). Sem token válido o status é 401, não 429 dessa cota; pedido anônimo em rota não pública tem outro balde, 600/min por IP. Quem estourou a cota recebe 429 sem nova consulta de sessão, inclusive no 403. Rotas públicas não usam o balde anônimo. No boot, o sync-rbac só cria permissões e perfis padrão que faltam, com vínculos iniciais apenas na criação do perfil, e não reescreve descrição nem vínculo já gravado. O flag é ligado só se o perfil Administrador do Sistema acabou de ser criado ou se nenhum perfil tem o flag.',
   },
   {
     id: 'senha',
@@ -56,7 +56,7 @@ export const MATRIZ_RASTREABILIDADE: LinhaRastreabilidade[] = [
     tela: '/cco, /cco/unidades/[id]',
     api: 'OperacionalController: GET /operacional/resumo, /secretarias, /bairros, /opcoes-filtro, /unidades, /chamados-mapa, /chamados-mapa/tipos-chamado-disponiveis, /tipos-chamado-disponiveis, /categorias-nota-disponiveis, /tipos-proprio-disponiveis. Mapa: GET /mapa/camadas, /mapa/camadas/status, /mapa/camadas/:id/geojson. O modal só-leitura da vistoria (311) usa GET /fiscalizacoes/:id.',
     tabelas: 'UnidadePublica, Secretaria, Chamado, NaoConformidade, Fiscalizacao',
-    permissao: 'OPERACIONAL_READ_KEYS (dashboard.visualizar, chamados.*, fiscalizacoes.executar e matriz.cco._tela.visualizar, entre outras). Zoom ou arraste manual não muda no reflow da barra. Barra e grade empilham em 80rem.',
+    permissao: 'OPERACIONAL_READ_KEYS (dashboard.visualizar, chamados.*, fiscalizacoes.executar e matriz.cco._tela.visualizar, entre outras). Zoom ou arraste manual não muda no reflow da barra. Barra e grade empilham em 80rem. Uma mudança de versão das camadas ligadas dispara um único GET /mapa/camadas; pan ou tile com essa carga em voo, ou com a árvore já na versão nova, não repete o GET. Reload que falha ou que volta na versão antiga marca a camada em erro, e repetir a camada libera um novo GET. O aviso da mesma versão expira em cerca de 60 s.',
   },
   {
     id: 'dashboard',
@@ -329,7 +329,7 @@ export const MATRIZ_RASTREABILIDADE: LinhaRastreabilidade[] = [
     api: 'WebmapCamadasAdminController: POST /admin/importacao/webmap-camadas/simular|aplicar, GET /status|/historico|/erros.csv. Mapa: GET /mapa/camadas, /mapa/camadas/status e /mapa/camadas/:id/geojson',
     tabelas: 'WebmapCamadaGrupo, WebmapCamada, WebmapCamadaVersao, WebmapElemento, WebmapImportacao, WebmapIcone',
     permissao:
-      'Simular, aplicar e o CSV de erros exigem Executar da aba Importação (matriz.admin.importacao.executar). Status e histórico da aba são leitura. O mapa usa dashboard.visualizar.',
+      'Simular, aplicar e o CSV de erros exigem Executar da aba Importação (matriz.admin.importacao.executar). Status e histórico da aba são leitura. O mapa usa dashboard.visualizar. O CCO pede a lista uma vez por mudança de versão, não uma vez por tile.',
   },
   {
     id: 'auditoria',

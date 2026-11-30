@@ -3,11 +3,13 @@ import { resolveJwtSecret } from '../config/env';
 import { isUuid } from './uuid';
 
 /**
- * O @Throttle getTracker roda no ThrottlerGuard global, antes do AuthGuard.
- * Sem verificar a assinatura, um token forjado com `sub` uuid aleatório
- * ganharia uma cota nova a cada requisição. O segredo vem de
- * resolveJwtSecret(); o controller do mapa aponta o ConfigService (mesma
- * fonte do AuthGuard), para as sondas que injetam o segredo só no ConfigService.
+ * O ThrottlerGuard global roda depois da matriz. Pedido sem sessão válida
+ * nem chega aqui: a rota privada responde 401, e o flood anônimo cai no
+ * balde à parte (LimiteAnonimoGuard). Sem verificar a assinatura, um token
+ * forjado com `sub` uuid aleatório ganharia uma cota nova a cada requisição
+ * se o tracker rodasse. O segredo vem de resolveJwtSecret(); o controller do
+ * mapa aponta o ConfigService (mesma fonte do AuthGuard), para as sondas que
+ * injetam o segredo só no ConfigService.
  */
 let secretJwtDoTracker: (() => string) | null = null;
 
@@ -21,10 +23,10 @@ export function secretJwtDoTrackerAtual() {
 
 /**
  * Chave do throttler para as rotas /mapa/camadas.
- * O front no Coolify chega pelo mesmo IP do proxy; o teto global de 120/min
- * por IP derrubava GET /mapa/camadas para todos os usuários. Com JWT válido
+ * O front no Coolify chega pelo mesmo IP do proxy; o teto de 120/min por IP
+ * derrubava GET /mapa/camadas para todos os usuários. Com JWT válido
  * (assinatura e validade conferidas), a chave é o `sub` (uuid). Sem token
- * válido, cai no IP como o ThrottlerGuard padrão.
+ * válido, cai no IP — não abre balde por sub forjado ou expirado.
  */
 export function trackerThrottlerMapaCamadas(req: Record<string, unknown>): string {
   const sub = subDoAuthorization(authorizationDoPedido(req));
@@ -44,14 +46,14 @@ export function subDoAuthorization(authorization: string | null, secret = secret
   }
 }
 
-function authorizationDoPedido(req: Record<string, unknown>): string | null {
+export function authorizationDoPedido(req: Record<string, unknown>): string | null {
   const headers = req.headers as Record<string, string | string[] | undefined> | undefined;
   const value = headers?.authorization ?? headers?.Authorization;
   const raw = Array.isArray(value) ? value[0] : value;
   return raw ?? null;
 }
 
-function ipDoPedido(req: Record<string, unknown>): string {
+export function ipDoPedido(req: Record<string, unknown>): string {
   const ips = req.ips;
   if (Array.isArray(ips) && typeof ips[0] === 'string' && ips[0]) return ips[0];
   return typeof req.ip === 'string' && req.ip ? req.ip : 'anonymous';

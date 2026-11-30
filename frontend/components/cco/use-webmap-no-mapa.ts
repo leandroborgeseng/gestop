@@ -76,7 +76,7 @@ export function criarDesenhoLeaflet(L: LeafletNs, map: Leaflet.Map): Desenho & {
 }
 
 /** Liga o gerenciador ao mapa. `ligadas`: camadas ligadas na sessão que existem na lista (L3). */
-export function useWebmapNoMapa(map: Leaflet.Map | null, ligadas: MapaCamada[], onVersaoMudou: () => void) {
+export function useWebmapNoMapa(map: Leaflet.Map | null, ligadas: MapaCamada[], onVersaoMudou: () => void | Promise<unknown>) {
   const [status, setStatus] = useState<Record<string, StatusCamadaWebmap>>({});
   const gerRef = useRef<WebmapGerenciador | null>(null);
   const versaoRef = useRef(onVersaoMudou);
