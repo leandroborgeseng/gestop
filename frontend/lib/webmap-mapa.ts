@@ -18,6 +18,8 @@ export type StatusCamadaWebmap =
   | { estado: 'fora_zoom'; minZoom?: number; maxZoom?: number };
 
 export const DEBOUNCE_MS = 300;
+/** Depois deste prazo a mesma versão pode avisar de novo. */
+export const TTL_AVISO_VERSAO_MS = 60_000;
 export const MAX_TILES_POR_VISTA = Number(process.env.WEBMAP_MAX_TILES ?? 12);
 /** tz = floor(z) − DESLOC_TILE: 1 => tiles de 512 px de tela. */
 export const DESLOC_TILE = Number(process.env.WEBMAP_DESLOC_TILE ?? 1);
@@ -142,17 +144,21 @@ export class WebmapGerenciador {
   private debounce: unknown = null;
   private status = new Map<string, StatusCamadaWebmap>();
   private desenhado = new Map<string, string>(); // camadaId → assinatura do que está desenhado
-  /** Um aviso de versão por assinatura: promessa em voo ou árvore já pedida para essas versões. */
-  private avisoVersao: { assinatura: string; emVoo: Promise<unknown> | null; carregada: boolean } | null = null;
+  /** Um aviso de versão por assinatura: promessa em voo ou árvore já pedida, até o TTL. */
+  private avisoVersao: { assinatura: string; emVoo: Promise<unknown> | null; carregada: boolean; expira: number } | null = null;
   readonly cache: CacheLru<RespostaGeojson>;
   /** Medição/testes: total de requisições disparadas. */
   requisicoes = 0;
 
   constructor(private readonly o: {
     buscar: Buscar; desenho: Desenho; onStatus?: (s: Record<string, StatusCamadaWebmap>) => void; onVersaoMudou?: () => void | Promise<unknown>;
-    cacheBytes?: number; debounceMs?: number; agendador?: Agendador;
+    cacheBytes?: number; debounceMs?: number; agendador?: Agendador; agora?: () => number;
   }) {
     this.cache = new CacheLru(o.cacheBytes ?? CACHE_BYTES_DESKTOP);
+  }
+
+  private agora() {
+    return this.o.agora?.() ?? Date.now();
   }
 
   private get ag(): Agendador {
@@ -257,25 +263,29 @@ export class WebmapGerenciador {
   /**
    * Vários tiles (e pans enquanto a lista não troca de versão) compartilham um aviso.
    * A promessa em voo segura o segundo tile. Se ela falha, ou se a árvore volta com a
-   * mesma versão, a camada fica em erro e o aviso continua consumido (sem loop).
-   * tentarNovamente libera a assinatura. Versão nova na árvore pode avisar outra vez.
+   * mesma versão, a camada fica em erro e o aviso continua consumido (sem loop)
+   * até o TTL. tentarNovamente libera a assinatura. Versão nova na árvore pode avisar outra vez.
    */
+  private consumirAviso(assinatura: string) {
+    return { assinatura, emVoo: null, carregada: true, expira: this.agora() + TTL_AVISO_VERSAO_MS };
+  }
+
   private avisarVersaoMudou(camadaId: string) {
     const assinatura = [...this.camadas.values()].map((c) => `${c.camadaId}@${c.versaoAtual ?? ''}`).sort().join('|');
     const atual = this.avisoVersao;
     if (atual?.assinatura === assinatura && atual.emVoo) return;
-    if (atual?.assinatura === assinatura && atual.carregada) {
+    if (atual?.assinatura === assinatura && atual.carregada && this.agora() < atual.expira) {
       this.marcarVersaoTravada(camadaId);
       return;
     }
-    const registro = { assinatura, emVoo: Promise.resolve() as Promise<unknown> | null, carregada: false };
+    const registro = { assinatura, emVoo: Promise.resolve() as Promise<unknown> | null, carregada: false, expira: 0 };
     this.avisoVersao = registro;
     let resultado: unknown;
     try {
       resultado = this.o.onVersaoMudou?.();
     } catch {
       if (this.avisoVersao === registro) {
-        this.avisoVersao = { assinatura, emVoo: null, carregada: true };
+        this.avisoVersao = this.consumirAviso(assinatura);
         this.marcarVersaoTravada(camadaId);
       }
       return;
@@ -286,7 +296,7 @@ export class WebmapGerenciador {
       () => { falhou = true; },
     ).finally(() => {
       if (this.avisoVersao !== registro) return;
-      this.avisoVersao = { assinatura, emVoo: null, carregada: true };
+      this.avisoVersao = this.consumirAviso(assinatura);
       if (falhou) this.marcarVersaoTravada(camadaId);
     });
     registro.emVoo = emVoo;

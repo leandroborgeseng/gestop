@@ -7,7 +7,7 @@ import type { MapaCamada } from '@/lib/types';
 const getMapaCamadas = vi.fn();
 vi.mock('@/lib/api', () => ({ getMapaCamadas: () => getMapaCamadas() }));
 import { useArvoreCamadasWebmap } from './use-arvore-camadas-webmap';
-import { VersaoMudouError, type Vista, WebmapGerenciador, requisicoesDaCamada } from './webmap-mapa';
+import { TTL_AVISO_VERSAO_MS, VersaoMudouError, type Vista, WebmapGerenciador, requisicoesDaCamada } from './webmap-mapa';
 
 const camada = { id: 'webmap:c1', camadaId: 'c1', nomeOriginal: 'Rede QA', geometriaTipo: 'LINE', estilo: {}, totalElementos: 69419, bbox: null, versaoAtual: 'v1', ligadaPorPadrao: false, pesada: true } as MapaCamada;
 const CIDADE: Vista = { bounds: [-47.5, -20.6, -47.3, -20.45], zoom: 13 };
@@ -84,6 +84,30 @@ describe('QA65 · dedupe com falha', () => {
     }
     expect(n).toBe(1);
     expect(status()).toContain('"estado":"erro"');
+  });
+
+  it('B2 a assinatura avisada volta a disparar o reload depois de 60s (relógio falso)', async () => {
+    let agora = 1_000_000;
+    let n = 0;
+    const ger = new WebmapGerenciador({
+      desenho: { mostrar() {}, remover() {} },
+      agendador: imediato,
+      agora: () => agora,
+      onVersaoMudou: () => { n += 1; return Promise.resolve(); },
+      buscar: () => Promise.reject(new VersaoMudouError()),
+    });
+    ger.setVista(CIDADE, true);
+    ger.setCamadas([camada]);
+    await flush();
+    expect(n).toBe(1);
+    agora += TTL_AVISO_VERSAO_MS - 1_000;
+    ger.setVista(CIDADE2);
+    await flush();
+    expect(n).toBe(1);
+    agora += 1_000;
+    ger.setVista(CIDADE);
+    await flush();
+    expect(n).toBe(2);
   });
 
   it('H1/H2 hook: chamadas sobrepostas = 1 GET; após falha, garantir não repete e Tentar novamente recupera', async () => {

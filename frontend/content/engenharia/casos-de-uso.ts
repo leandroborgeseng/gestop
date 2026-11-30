@@ -311,7 +311,7 @@ export const GRUPOS_CASOS: GrupoCasosDeUso[] = [
         id: 'cco',
         nome: 'Acompanhar o CCO',
         atores: ['administrador', 'gestor', 'equipe'],
-        descricao: 'Mapa operacional, próprios, filtros e chamados georreferenciados. Zoom ou arraste manual permanece ao abrir a barra, cruzar o corte da grade ou girar a tela. Aplicar filtros continua sem mover a vista. A barra e a grade empilham no mesmo corte de 80rem, então 125% e 150% de fonte mudam as duas juntas. Uma mudança de versão das camadas do Webmap recarrega a lista uma vez; pan e tiles extras durante essa carga, ou com a árvore já na versão nova, não repetem o GET /mapa/camadas. Se esse reload falha ou a lista volta na versão antiga, a camada sai de "carregando" e fica em erro; repetir a camada pede a lista de novo.',
+        descricao: 'Mapa operacional, próprios, filtros e chamados georreferenciados. Zoom ou arraste manual permanece ao abrir a barra, cruzar o corte da grade ou girar a tela. Aplicar filtros continua sem mover a vista. A barra e a grade empilham no mesmo corte de 80rem, então 125% e 150% de fonte mudam as duas juntas. Uma mudança de versão das camadas do Webmap recarrega a lista uma vez; pan e tiles extras durante essa carga, ou com a árvore já na versão nova, não repetem o GET /mapa/camadas. Se esse reload falha ou a lista volta na versão antiga, a camada sai de "carregando" e fica em erro; repetir a camada pede a lista de novo. O aviso da mesma versão expira em cerca de 60 s e um novo pan pode pedir a lista outra vez.',
         rotas: ['/cco', '/cco/unidades/[id]', 'GET /operacional/resumo', 'GET /operacional/unidades', 'GET /operacional/chamados-mapa'],
       },
       {
