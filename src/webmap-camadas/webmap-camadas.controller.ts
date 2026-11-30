@@ -70,7 +70,8 @@ export class WebmapCamadasMapaController {
     private readonly service: WebmapCamadasService,
     config: ConfigService,
   ) {
-    // Mesma fonte do AuthGuard, para o tracker verificar a assinatura antes da auth.
+    // Mesma fonte do AuthGuard. O tracker e o balde anônimo conferem a assinatura
+    // com este segredo; token forjado ou expirado não vira `sub:<uuid>`.
     definirSecretJwtDoTracker(() => resolveJwtSecret(config.get<string>('JWT_SECRET')));
   }
 

@@ -8,6 +8,7 @@ import { MatrizPermissoesGuard } from './auth/matriz/matriz-permissoes.guard';
 import { BackupModule } from './backup/backup.module';
 import { ChecklistsModule } from './checklists/checklists.module';
 import { GlobalHttpExceptionFilter } from './common/http-exception.filter';
+import { LimiteAnonimoGuard } from './common/limite-anonimo.guard';
 import { HealthController, RootController } from './health.controller';
 import { IntegracoesModule } from './integracoes/integracoes.module';
 import { MobileModule } from './mobile/mobile.module';
@@ -26,13 +27,16 @@ import { StorageModule } from './storage/storage.module';
 import { LgpdModule } from './lgpd/lgpd.module';
 import { WebmapCamadasModule } from './webmap-camadas/webmap-camadas.module';
 
+/** Teto do ThrottlerGuard para quem já passou da matriz (usuário autenticado ou rota pública). */
+export const LIMITE_REQUISICOES_POR_MINUTO = 120;
+
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
     }),
     PrismaModule,
-    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 120 }]),
+    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: LIMITE_REQUISICOES_POR_MINUTO }]),
     EmailModule,
     AuthModule,
     AdminModule,
@@ -55,9 +59,13 @@ import { WebmapCamadasModule } from './webmap-camadas/webmap-camadas.module';
   ],
   controllers: [RootController, HealthController],
   providers: [
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // Ordem importa. Sem sessão válida a rota privada responde 401: o ThrottlerGuard
+    // não pode rodar antes e trocar esse 401 por 429. O balde anônimo (600/min por IP)
+    // é outro limite e não gasta a cota do usuário.
+    { provide: APP_GUARD, useClass: LimiteAnonimoGuard },
     // 285: guard global único da matriz de permissões (deny-by-default).
     { provide: APP_GUARD, useClass: MatrizPermissoesGuard },
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_FILTER, useClass: GlobalHttpExceptionFilter },
   ],
 })

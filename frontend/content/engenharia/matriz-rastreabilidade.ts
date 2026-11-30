@@ -38,7 +38,7 @@ export const MATRIZ_RASTREABILIDADE: LinhaRastreabilidade[] = [
     api: 'MatrizPermissoesGuard global, antes do handler. Fonte: src/auth/matriz/permissoes-matriz.ts.',
     tabelas: 'Perfil.administradorSistema, Permissao, PerfilPermissao, UsuarioPermissao',
     permissao:
-      'Rota sem entrada responde 403 com a mensagem “Você não possui permissão para executar esta ação.”. Público não exige sessão. Sessão basta para a própria conta (inclui POST /auth/refresh e POST /documentos/pendencias-abertura-diaria). Mutação e GET com efeito exigem a chave da matriz. GET sem efeito mantém o decorador atual. A exceção de acesso total é Perfil.administradorSistema do perfil ativo, não o nome.',
+      'Rota sem entrada responde 403 com a mensagem “Você não possui permissão para executar esta ação.”. Público não exige sessão. Sessão basta para a própria conta (inclui POST /auth/refresh e POST /documentos/pendencias-abertura-diaria). Mutação e GET com efeito exigem a chave da matriz. GET sem efeito mantém o decorador atual. A exceção de acesso total é Perfil.administradorSistema do perfil ativo, não o nome. O ThrottlerGuard global roda depois da matriz: sem sessão válida o status é 401, não 429 do teto de 120/min. Pedido anônimo em rota não pública tem outro balde, 600/min por IP. Rotas públicas não usam esse balde.',
   },
   {
     id: 'senha',
