@@ -56,7 +56,7 @@ export const MATRIZ_RASTREABILIDADE: LinhaRastreabilidade[] = [
     tela: '/cco, /cco/unidades/[id]',
     api: 'OperacionalController: GET /operacional/resumo, /secretarias, /bairros, /opcoes-filtro, /unidades, /chamados-mapa, /chamados-mapa/tipos-chamado-disponiveis, /tipos-chamado-disponiveis, /categorias-nota-disponiveis, /tipos-proprio-disponiveis. Mapa: GET /mapa/camadas, /mapa/camadas/status, /mapa/camadas/:id/geojson. O modal só-leitura da vistoria (311) usa GET /fiscalizacoes/:id.',
     tabelas: 'UnidadePublica, Secretaria, Chamado, NaoConformidade, Fiscalizacao',
-    permissao: 'OPERACIONAL_READ_KEYS (dashboard.visualizar, chamados.*, fiscalizacoes.executar e matriz.cco._tela.visualizar, entre outras). Zoom ou arraste manual não muda no reflow da barra. Barra e grade empilham em 80rem.',
+    permissao: 'OPERACIONAL_READ_KEYS (dashboard.visualizar, chamados.*, fiscalizacoes.executar e matriz.cco._tela.visualizar, entre outras). Zoom ou arraste manual não muda no reflow da barra. Barra e grade empilham em 80rem. Uma mudança de versão das camadas ligadas dispara um único GET /mapa/camadas; pan ou tile com essa carga em voo, ou com a árvore já na versão nova, não repete o GET.',
   },
   {
     id: 'dashboard',
@@ -329,7 +329,7 @@ export const MATRIZ_RASTREABILIDADE: LinhaRastreabilidade[] = [
     api: 'WebmapCamadasAdminController: POST /admin/importacao/webmap-camadas/simular|aplicar, GET /status|/historico|/erros.csv. Mapa: GET /mapa/camadas, /mapa/camadas/status e /mapa/camadas/:id/geojson',
     tabelas: 'WebmapCamadaGrupo, WebmapCamada, WebmapCamadaVersao, WebmapElemento, WebmapImportacao, WebmapIcone',
     permissao:
-      'Simular, aplicar e o CSV de erros exigem Executar da aba Importação (matriz.admin.importacao.executar). Status e histórico da aba são leitura. O mapa usa dashboard.visualizar.',
+      'Simular, aplicar e o CSV de erros exigem Executar da aba Importação (matriz.admin.importacao.executar). Status e histórico da aba são leitura. O mapa usa dashboard.visualizar. O CCO pede a lista uma vez por mudança de versão, não uma vez por tile.',
   },
   {
     id: 'auditoria',

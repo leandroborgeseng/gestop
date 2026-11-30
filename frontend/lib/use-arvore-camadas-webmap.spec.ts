@@ -103,10 +103,36 @@ describe('estabilidade · loop de retry e mensagem real', () => {
       result.current.garantir();
     });
     expect(getMapaCamadas).toHaveBeenCalledTimes(1);
-    act(() => result.current.carregar());
+    await act(async () => {
+      await result.current.carregar();
+    });
     await waitFor(() => expect(result.current.arvore).toHaveLength(1));
     expect(result.current.erro).toBe(false);
     expect(result.current.erroMensagem).toBeNull();
+    expect(getMapaCamadas).toHaveBeenCalledTimes(2);
+  });
+
+  it('carregar sobreposto compartilha a promessa; depois que ela termina, Tentar novamente pede de novo', async () => {
+    let soltar: (v: unknown) => void = () => {};
+    getMapaCamadas.mockImplementationOnce(() => new Promise((r) => { soltar = r; }));
+    getMapaCamadas.mockResolvedValueOnce([{ id: 'g', titulo: 'Drenagem', camadas: [] }]);
+    const { result } = renderHook(() => useArvoreCamadasWebmap());
+    let primeira!: Promise<void>;
+    let segunda!: Promise<void>;
+    act(() => {
+      primeira = result.current.carregar();
+      segunda = result.current.carregar();
+    });
+    expect(primeira).toBe(segunda);
+    expect(getMapaCamadas).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      soltar([{ id: 'g', titulo: 'Drenagem', camadas: [] }]);
+      await primeira;
+    });
+    await waitFor(() => expect(result.current.arvore).toHaveLength(1));
+    await act(async () => {
+      await result.current.carregar();
+    });
     expect(getMapaCamadas).toHaveBeenCalledTimes(2);
   });
 });

@@ -142,12 +142,14 @@ export class WebmapGerenciador {
   private debounce: unknown = null;
   private status = new Map<string, StatusCamadaWebmap>();
   private desenhado = new Map<string, string>(); // camadaId → assinatura do que está desenhado
+  /** Um aviso de versão por assinatura: promessa em voo ou árvore já pedida para essas versões. */
+  private avisoVersao: { assinatura: string; emVoo: Promise<unknown> | null; carregada: boolean } | null = null;
   readonly cache: CacheLru<RespostaGeojson>;
   /** Medição/testes: total de requisições disparadas. */
   requisicoes = 0;
 
   constructor(private readonly o: {
-    buscar: Buscar; desenho: Desenho; onStatus?: (s: Record<string, StatusCamadaWebmap>) => void; onVersaoMudou?: () => void;
+    buscar: Buscar; desenho: Desenho; onStatus?: (s: Record<string, StatusCamadaWebmap>) => void; onVersaoMudou?: () => void | Promise<unknown>;
     cacheBytes?: number; debounceMs?: number; agendador?: Agendador;
   }) {
     this.cache = new CacheLru(o.cacheBytes ?? CACHE_BYTES_DESKTOP);
@@ -238,11 +240,38 @@ export class WebmapGerenciador {
       (err: unknown) => {
         if (ctrl.signal.aborted) return;
         this.pendentes.delete(r.chave);
-        if (err instanceof VersaoMudouError) { this.o.onVersaoMudou?.(); return; }
+        if (err instanceof VersaoMudouError) { this.avisarVersaoMudou(); return; }
         this.falhas.add(r.chave);
         this.posResposta(c.camadaId);
       },
     );
+  }
+
+  /**
+   * Vários tiles (e pans enquanto a lista não troca de versão) compartilham um aviso.
+   * A promessa em voo segura o segundo tile; depois que ela resolve, a mesma assinatura
+   * não pede a lista de novo. Versão nova na árvore muda a assinatura e pode avisar outra vez.
+   */
+  private avisarVersaoMudou() {
+    const assinatura = [...this.camadas.values()].map((c) => `${c.camadaId}@${c.versaoAtual ?? ''}`).sort().join('|');
+    const atual = this.avisoVersao;
+    if (atual?.assinatura === assinatura && (atual.emVoo || atual.carregada)) return;
+    const registro = { assinatura, emVoo: Promise.resolve() as Promise<unknown> | null, carregada: false };
+    this.avisoVersao = registro;
+    let resultado: unknown;
+    try {
+      resultado = this.o.onVersaoMudou?.();
+    } catch {
+      if (this.avisoVersao === registro) this.avisoVersao = { assinatura, emVoo: null, carregada: true };
+      return;
+    }
+    const emVoo = Promise.resolve(resultado).then(
+      () => undefined,
+      () => undefined,
+    ).finally(() => {
+      if (this.avisoVersao === registro) this.avisoVersao = { assinatura, emVoo: null, carregada: true };
+    });
+    registro.emVoo = emVoo;
   }
 
   private posResposta(camadaId: string) {

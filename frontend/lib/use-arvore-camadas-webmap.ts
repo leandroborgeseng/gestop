@@ -26,18 +26,22 @@ export function useArvoreCamadasWebmap() {
   const carregandoRef = useRef(carregando);
   const erroRef = useRef(erro);
   const semAcessoRef = useRef(semAcesso);
+  const emVoo = useRef<Promise<void> | null>(null);
   arvoreRef.current = arvore;
   carregandoRef.current = carregando;
   erroRef.current = erro;
   semAcessoRef.current = semAcesso;
 
   const carregar = useCallback(() => {
+    if (emVoo.current) return emVoo.current;
     setCarregando(true);
     setErro(false);
     setErroMensagem(null);
     setSemAcesso(false);
-    getMapaCamadas()
-      .then((data) => setArvore(Array.isArray(data) ? data : []))
+    const promessa = getMapaCamadas()
+      .then((data) => {
+        setArvore(Array.isArray(data) ? data : []);
+      })
       .catch((e: unknown) => {
         if ((e as { status?: number } | null)?.status === 403) setSemAcesso(true);
         else {
@@ -45,13 +49,19 @@ export function useArvoreCamadasWebmap() {
           setErroMensagem(mensagemErroArvoreCamadas(e));
         }
       })
-      .finally(() => setCarregando(false));
+      .finally(() => {
+        emVoo.current = null;
+        setCarregando(false);
+      });
+    emVoo.current = promessa;
+    return promessa;
   }, []);
 
   /**
    * Abre a aba Camadas / sessão com camada ligada: carrega uma vez.
    * Identidade estável — não rearma o useEffect da página quando carregando/erro mudam.
    * Depois de um erro, só `carregar` ("Tentar novamente") dispara de novo.
+   * Chamadas sobrepostas de `carregar` compartilham a mesma promessa.
    */
   const garantir = useCallback(() => {
     if (!arvoreRef.current && !carregandoRef.current && !semAcessoRef.current && !erroRef.current) {
