@@ -68,6 +68,7 @@ import { toGeoCheckin } from '@/lib/geolocation';
 import { notifyAuthExpired } from './security';
 import { extractApiErrorMessage, readForbiddenMessage } from './api-errors';
 import { caminhoRegistro, recusarIdForaDoPrisma } from './id-prisma';
+import { lerJsonDaResposta, lerTextoDaResposta } from './resposta-json';
 
 // Sempre usa proxy interno do Next.js no browser.
 // NEXT_PUBLIC_API_URL apontando para URL externa quebra login no Railway.
@@ -83,7 +84,7 @@ const LEGACY_AUTH_STORAGE_KEY = 'gestop.auth';
 
 async function readApiError(response: Response, fallback: string) {
   try {
-    return extractApiErrorMessage(await response.json(), fallback);
+    return extractApiErrorMessage(await lerJsonDaResposta(response), fallback);
   } catch {
     return fallback;
   }
@@ -177,7 +178,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const fallback = `Falha ao consultar API (${response.status})`;
     let body: unknown = null;
     try {
-      body = await response.json();
+      body = await lerJsonDaResposta(response);
     } catch {
       body = null;
     }
@@ -185,7 +186,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw Object.assign(new Error(body ? extractApiErrorMessage(body, fallback) : fallback), { status: response.status, codigo });
   }
 
-  return response.json() as Promise<T>;
+  return lerJsonDaResposta<T>(response);
 }
 
 export async function login(email: string, password: string, remember = false) {
@@ -1097,7 +1098,7 @@ async function publicRequest<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     throw new Error(await readApiError(response, 'Falha na requisicao publica.'));
   }
-  return response.json() as Promise<T>;
+  return lerJsonDaResposta<T>(response);
 }
 
 export function getPublicUnidade(codigoPatrimonial: string) {
@@ -2350,7 +2351,8 @@ export async function getMapaCamadaGeojson(
     throw new VersaoMudouError();
   }
   if (!response.ok) throw new Error(`Falha ao carregar camada (${response.status})`);
-  const texto = await response.text();
+  // 04/12: tolera corpo gzip (ver resposta-json.ts).
+  const texto = await lerTextoDaResposta(response);
   return { dados: JSON.parse(texto), bytes: texto.length };
 }
 
