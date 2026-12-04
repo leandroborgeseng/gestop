@@ -1,13 +1,13 @@
-import { gzipSync } from 'node:zlib';
 import { NextRequest, NextResponse } from 'next/server';
 
-/**
- * 298: gzip só nas respostas do mapa de camadas (lista e GeoJSON), quando o navegador aceita.
- * O JSON de geometria comprime ~5–8x; as demais rotas seguem como antes.
+/*
+ * 04/12 — o gzip manual da 298 (só em /mapa/camadas) foi removido: o Next descarta o cabeçalho
+ * Content-Encoding devolvido por Route Handlers (FORBIDDEN_HEADERS em next/dist/server/send-response.js)
+ * e depois o middleware `compression` do próprio Next (compress: true) comprimia de novo o corpo já gzip.
+ * Resultado: gzip duplo com um só Content-Encoding: gzip → o navegador descomprimia uma vez e o front
+ * recebia bytes gzip ("Unexpected token '\u001f' ... is not valid JSON"). A compressão fica só com o Next,
+ * que define o Content-Encoding corretamente. O front também tolera corpo gzip (lib/resposta-json.ts).
  */
-export function deveComprimirCamadas(path: string, acceptEncoding: string | null, status: number, bytes: number) {
-  return /^mapa\/camadas(\/|$)/.test(path) && status === 200 && bytes > 1024 && /\bgzip\b/i.test(acceptEncoding ?? '');
-}
 import { resolveBackendUrl } from '@/lib/backend-url';
 
 const PROXY_RETRY_ATTEMPTS = 3;
@@ -116,12 +116,6 @@ export async function proxyToBackend(request: NextRequest, pathSegments: string[
     const contentDisposition = response.headers.get('content-disposition');
     if (contentDisposition) {
       responseHeaders.set('content-disposition', contentDisposition);
-    }
-
-    if (typeof body === 'string' && deveComprimirCamadas(path, request.headers.get('accept-encoding'), response.status, body.length)) {
-      responseHeaders.set('content-encoding', 'gzip');
-      responseHeaders.set('vary', 'Accept-Encoding');
-      return new NextResponse(new Uint8Array(gzipSync(body, { level: 6 })), { status: response.status, headers: responseHeaders });
     }
 
     return new NextResponse(body, {
